@@ -1,0 +1,25 @@
+// genres.js
+const GENRES = [
+  "All",
+  "Drama",
+  "Culture",
+  "Music",
+  "Urban",
+  "Documentary",
+  "Family",
+  "Thriller",
+  "Tech",
+  "Action",
+  "Slice of Life",
+  "Romance",
+  "Mystery",
+  "Fantasy",
+  "Adventure",
+  "Comedy",
+  "Historical",
+  "Food",
+  "Travel",
+  "Lifestyle",
+  "Crime",
+  "Social"
+];

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fegopics</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    .poster {
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    .genre-btn {
+      margin-right: 10px;
+      white-space: nowrap;
+    }
+
+    .movie-card {
+      margin-bottom: 30px;
+    }
+
+    .genre-scroll-wrapper {
+      position: relative;
+    }
+
+    .genre-scroll {
+      display: flex;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding: 0 20px 10px 20px;
+      /* 👈 Side margin for visibility */
+      scroll-behavior: smooth;
+      position: relative;
+    }
+
+    .genre-scroll::-webkit-scrollbar {
+      height: 6px;
+    }
+
+    .genre-scroll::-webkit-scrollbar-thumb {
+      background-color: #ccc;
+      border-radius: 3px;
+    }
+
+    .scroll-arrow {
+      position: absolute;
+      top: 35%;
+      transform: translateY(-50%);
+      z-index: 2;
+      width: 50px;
+      height: 50px;
+      background-color: #fff;
+      border: 1px solid #ccc;
+      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+    }
+
+    .scroll-arrow:hover {
+      background-color: #f0f0f0;
+    }
+
+    .scroll-left {
+      left: 5px;
+    }
+
+    .scroll-right {
+      right: 5px;
+    }
+
+    @media (max-width: 768px) {
+      .scroll-arrow {
+        display: none;
+      }
+    }
+
+    .pagination-controls {
+      text-align: center;
+      margin-top: 30px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container py-4">
+    <h1 class="text-center mb-4">🎬 Fegopics</h1>
+
+    <!-- Genre Filter Buttons -->
+    <div class="genre-scroll-wrapper mb-4">
+      <button class="scroll-arrow scroll-left" onclick="scrollGenres(-200)">&#8592;</button>
+      <div class="genre-scroll" id="genre-list"></div>
+      <button class="scroll-arrow scroll-right" onclick="scrollGenres(200)">&#8594;</button>
+    </div>
+
+    <!-- Movie Grid -->
+    <div class="row" id="movie-grid"></div>
+
+    <!-- Pagination -->
+    <div class="pagination-controls">
+      <button id="prevBtn" class="btn btn-outline-secondary me-2" style="display:none;">← Previous</button>
+      <button id="nextBtn" class="btn btn-outline-primary" style="display:none;">Next →</button>
+    </div>
+  </div>
+
+  <script src="./genres.js"></script>
+
+  <script>
+    const maxMoviesPerPage = 3;
+    const lastJsonNumber = 2; // Adjust if you add more JSON files
+    const urlParams = new URLSearchParams(window.location.search);
+    const selectedGenre = urlParams.get('genre');
+    const currentPage = parseInt(urlParams.get('page')) || 1;
+
+    async function fetchMoviesByPage(currentPage, maxMoviesPerPage, lastJsonNumber) {
+      let moviesNeeded = maxMoviesPerPage;
+      let offset = (currentPage - 1) * maxMoviesPerPage;
+      let collectedMovies = [];
+
+      for (let i = 1; i <= lastJsonNumber; i++) {
+        try {
+          const res = await fetch(`./data/movies/movies-${i}.json`);
+          if (!res.ok) continue;
+          const data = await res.json();
+
+          if (offset >= data.length) {
+            offset -= data.length;
+            continue;
+          }
+
+          const available = data.length - offset;
+          const toTake = Math.min(available, moviesNeeded);
+
+          collectedMovies.push(...data.slice(offset, offset + toTake));
+          moviesNeeded -= toTake;
+          offset = 0; // Offset applies only to first applicable file
+
+          if (moviesNeeded <= 0) break;
+        } catch {
+          // Ignore errors and continue
+        }
+      }
+      return collectedMovies;
+    }
+
+    async function fetchRemainingCountAfterPage(currentPage, maxMoviesPerPage, lastJsonNumber, selectedGenre) {
+      // Calculate the total number of movies after the current page's end to manage "Next" button visibility
+      let offset = currentPage * maxMoviesPerPage; // count movies after current page
+      let totalCount = 0;
+      for (let i = 1; i <= lastJsonNumber; i++) {
+        try {
+          const res = await fetch(`./data/movies/movies-${i}.json`);
+          if (!res.ok) continue;
+          const data = await res.json();
+
+          const filtered = selectedGenre && selectedGenre !== 'All'
+            ? data.filter(movie => movie.genres.includes(selectedGenre))
+            : data;
+
+          if (offset >= filtered.length) {
+            offset -= filtered.length;
+            continue;
+          }
+
+          totalCount += (filtered.length - offset);
+          // Add remaining files counts
+          for (let j = i + 1; j <= lastJsonNumber; j++) {
+            try {
+              const nextRes = await fetch(`./data/movies/movies-${j}.json`);
+              if (!nextRes.ok) continue;
+              const nextData = await nextRes.json();
+
+              const filteredNext = selectedGenre && selectedGenre !== 'All'
+                ? nextData.filter(movie => movie.genres.includes(selectedGenre))
+                : nextData;
+
+              totalCount += filteredNext.length;
+            } catch { }
+          }
+          break;
+        } catch { }
+      }
+      return totalCount;
+    }
+
+    async function loadMovies() {
+      const movies = await fetchMoviesByPage(currentPage, maxMoviesPerPage, lastJsonNumber);
+
+      const filteredMovies = selectedGenre && selectedGenre !== 'All'
+        ? movies.filter(movie => movie.genres.includes(selectedGenre))
+        : movies;
+
+      renderGenres();
+
+      // Render the movies on the page
+      renderMovies(filteredMovies);
+
+      // Show Prev button if currentPage > 1
+      document.getElementById('prevBtn').style.display = currentPage > 1 ? 'inline-block' : 'none';
+
+      // Determine if Next button should show by fetching count of remaining movies
+      const remainingCount = await fetchRemainingCountAfterPage(currentPage, maxMoviesPerPage, lastJsonNumber, selectedGenre);
+      document.getElementById('nextBtn').style.display = remainingCount > 0 ? 'inline-block' : 'none';
+
+      const genreParam = selectedGenre ? `&genre=${encodeURIComponent(selectedGenre)}` : '';
+      document.getElementById('prevBtn').onclick = () => {
+        window.location.href = `index.html?page=${currentPage - 1}${genreParam}`;
+      };
+      document.getElementById('nextBtn').onclick = () => {
+        window.location.href = `index.html?page=${currentPage + 1}${genreParam}`;
+      };
+    }
+
+    function renderGenres() {
+      const genreList = document.getElementById('genre-list');
+      genreList.innerHTML = '';
+      GENRES.forEach(genre => {
+        const active = genre === selectedGenre ? 'btn-primary' : 'btn-outline-primary';
+        genreList.innerHTML += `<a href="index.html?genre=${encodeURIComponent(genre)}" class="btn ${active} genre-btn">${genre}</a>`;
+      });
+      updateArrowVisibility(); // Initial check after rendering
+    }
+
+    function renderMovies(movies) {
+      const grid = document.getElementById('movie-grid');
+      grid.innerHTML = '';
+      sessionStorage.setItem('currentPage', currentPage);
+
+      movies.forEach(movie => {
+        const titleForUrl = movie.title.replace(/\s+/g, '+');
+        grid.innerHTML += `
+          <div class="col-6 col-md-3 col-lg-2 movie-card">
+            <a href="detail.html?name=${titleForUrl}&id=${movie.id}" class="text-decoration-none text-dark">
+              <img src="data/posters/${movie.id}.jpg" alt="${movie.title}" class="poster" />
+              <h5 class="mt-2">${movie.title}</h5>
+              <p class="text-muted">${movie.genres}</p>
+            </a>
+          </div>
+        `;
+      });
+    }
+
+    function scrollGenres(amount) {
+      const genreList = document.getElementById('genre-list');
+      genreList.scrollBy({ left: amount, behavior: 'smooth' });
+    }
+
+    function updateArrowVisibility() {
+      const genreList = document.getElementById('genre-list');
+      const leftArrow = document.querySelector('.scroll-left');
+      const rightArrow = document.querySelector('.scroll-right');
+
+      const scrollLeft = genreList.scrollLeft;
+      const maxScrollLeft = genreList.scrollWidth - genreList.clientWidth;
+
+      leftArrow.style.display = scrollLeft <= 5 ? 'none' : 'block';
+      rightArrow.style.display = scrollLeft >= maxScrollLeft - 5 ? 'none' : 'block';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const genreList = document.getElementById('genre-list');
+      genreList.addEventListener('scroll', updateArrowVisibility);
+      loadMovies();
+    });
+  </script>
+</body>
+
+</html>

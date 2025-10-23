@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Movie Details</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <style>
+        /* Same CSS as before */
+        .poster {
+            width: 100%;
+            border-radius: 8px;
+        }
+
+        .platform-entry {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .available-on {
+            margin-bottom: 0.5rem;
+        }
+
+        .logo-name {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .platform-logo {
+            height: 40px;
+        }
+
+        .logo-name h6 {
+            margin-left: 0.5rem;
+            margin-bottom: 0;
+        }
+
+        .note-text {
+            text-align: start;
+            margin-bottom: 1rem;
+        }
+
+        .watch-btn {
+            /* Medium size button */
+            padding: 0.375rem 0.75rem;
+            font-size: 1rem;
+            line-height: 1.5;
+        }
+
+        .movie-card {
+            margin-bottom: 30px;
+        }
+
+        .pagination-controls {
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .more-less-link {
+            color: #0d6efd;
+            cursor: pointer;
+            user-select: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container py-4">
+
+        <div class="row">
+            <div class="col-12 col-md-4 col-lg-4 mb-4 mb-md-0 mb-lg-0 d-flex justify-content-center">
+                <div class="col-7 col-lg-6 col-md-6 offset-md-6 offset-lg-6">
+                    <img id="poster" class="poster" alt="Movie Poster" />
+                </div>
+
+            </div>
+            <div class="col-12 col-md-8 ps-lg-8 ps-md-4">
+                <div class="col-lg-10 col-md-10 col-12">
+                    <h2 class="pb-3" id="title"></h2>
+                    <p id="description"></p>
+                    <p><strong>Genres:</strong> <span id="genres"></span></p><br>
+                    <h5>Free To Watch Here</h5><br>
+                    <div id="platforms"></div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- Related by Genre -->
+    <div class="container py-4" id="related-container">
+        <h4 class="mb-3">🎬 Related by Genre</h4>
+        <div class="row" id="related-grid"></div>
+    </div>
+
+    <!-- Poster Grid -->
+    <div class="container py-4" id="more-movies-container">
+        <h4 class="mb-3">🎞️ More Movies</h4>
+        <div class="row" id="poster-grid"></div>
+        <div class="pagination-controls">
+            <button id="prevBtn" class="btn btn-outline-secondary me-2" style="display:none;">← Previous</button>
+            <button id="nextBtn" class="btn btn-outline-primary" style="display:none;">Next →</button>
+        </div>
+    </div>
+
+    <script src="predefined-platform.js"></script>
+
+    <script>
+        const maxMoviesPerPage = 3;
+        const maxGenreMovies = 5;
+        const lastJsonNumber = 2;
+        const urlParams = new URLSearchParams(window.location.search);
+        const movieId = urlParams.get('id');
+        const currentPage = parseInt(sessionStorage.getItem('currentPage')) || 1;
+
+        async function fetchMoviesByPage(currentPage, maxMoviesPerPage, lastJsonNumber) {
+            let moviesNeeded = maxMoviesPerPage;
+            let offset = (currentPage - 1) * maxMoviesPerPage;
+            let collectedMovies = [];
+
+            for (let i = 1; i <= lastJsonNumber; i++) {
+                try {
+                    const res = await fetch(`./data/movies/movies-${i}.json`);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+
+                    if (offset >= data.length) {
+                        offset -= data.length;
+                        continue;
+                    }
+
+                    const available = data.length - offset;
+                    const toTake = Math.min(available, moviesNeeded);
+
+                    collectedMovies.push(...data.slice(offset, offset + toTake));
+                    moviesNeeded -= toTake;
+                    offset = 0;
+
+                    if (moviesNeeded <= 0) break;
+                } catch { }
+            }
+            return collectedMovies;
+        }
+
+        async function fetchAllMovies() {
+            let allMovies = [];
+            for (let i = 1; i <= lastJsonNumber; i++) {
+                try {
+                    const res = await fetch(`./data/movies/movies-${i}.json`);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    allMovies = allMovies.concat(data);
+                } catch { }
+            }
+            return allMovies;
+        }
+
+        async function fetchMovieData(id) {
+            const movies = await fetchAllMovies();
+            return movies.find(m => m.id == id) || null;
+        }
+
+        function truncateText(text, maxLength) {
+            if (text.length <= maxLength) return text;
+            return text.slice(0, maxLength);
+        }
+
+        function renderDescription(description) {
+            const descElement = document.getElementById('description');
+            const maxLength = 200;
+
+            if (description.length <= maxLength) {
+                descElement.textContent = description;
+                return;
+            }
+
+            const truncated = truncateText(description, maxLength);
+
+            descElement.innerHTML = `
+  <span class="short-text">${truncated}...</span>
+  <span class="full-text d-none">${description}</span>
+  <span class="more-less-link" id="toggleDesc">Show more</span>
+  `;
+
+            const toggleLink = document.getElementById('toggleDesc');
+            toggleLink.addEventListener('click', () => {
+                const shortText = descElement.querySelector('.short-text');
+                const fullText = descElement.querySelector('.full-text');
+
+                if (fullText.classList.contains('d-none')) {
+                    fullText.classList.remove('d-none');
+                    shortText.classList.add('d-none');
+                    toggleLink.textContent = 'Show less';
+                } else {
+                    fullText.classList.add('d-none');
+                    shortText.classList.remove('d-none');
+                    toggleLink.textContent = 'Show more';
+                }
+            });
+        }
+
+        function renderMovie(movie) {
+            document.title = `${movie.title} | Fegopics`;
+            document.getElementById('title').textContent = movie.title;
+            document.getElementById('poster').src = `data/posters/${movie.id}.jpg`;
+            renderDescription(movie.description);
+            document.getElementById('genres').textContent = movie.genres;
+
+            const platformsDiv = document.getElementById('platforms');
+            platformsDiv.innerHTML = '';
+            movie.platforms.forEach(p => {
+                const platformId = p.platformId;
+                const platformData = PLATFORM_INFO[platformId] || {
+                    name: platformId,
+                    url: "#",
+                    defaultNote: "No additional info available."
+                };
+                const logoPath = `data/platforms/${platformId}.png`;
+                const link = p.watchLink?.trim() ? p.watchLink : platformData.url;
+                const note = p.note?.trim() ? p.note : platformData.defaultNote;
+
+                platformsDiv.innerHTML += `
+  <div class="platform-entry mb-5 text-center">
+    <h6 class="available-on mb-3">Available on</h6>
+    <div class="logo-name d-inline-flex align-items-center mb-4">
+      <img src="${logoPath}" alt="${platformData.name}" class="platform-logo" />
+    </div>
+    <p class="note-text mx-auto mb-4">${note}</p>
+    <a href="${link}" target="_blank" class="btn btn-primary btn-md watch-btn">Watch Now</a>
+  </div>`;
+            });
+        }
+
+        async function loadMoreMovies(currentMovie) {
+            const movies = await fetchMoviesByPage(currentPage, maxMoviesPerPage, lastJsonNumber);
+
+            // Exclude current movie
+            const filtered = movies.filter(m => m.id !== currentMovie.id);
+
+            const container = document.getElementById('more-movies-container');
+            const grid = document.getElementById('poster-grid');
+            grid.innerHTML = '';
+
+            if (filtered.length === 0) {
+                container.style.display = 'none';
+                return;
+            }
+
+            container.style.display = 'block';
+
+            filtered.forEach(movie => {
+                const titleForUrl = movie.title.replace(/\s+/g, '+');
+                grid.innerHTML += `
+          <div class="col-6 col-md-3 col-lg-2 movie-card">
+            <a href="detail.html?name=${titleForUrl}&id=${movie.id}" class="text-decoration-none text-dark">
+              <img src="data/posters/${movie.id}.jpg" alt="${movie.title}" class="poster" />
+              <h5 class="mt-2">${movie.title}</h5>
+              <p class="text-muted">${movie.genres}</p>
+            </a>
+          </div>
+          `;
+            });
+
+            // Pagination controls inside More Movies
+            const prevBtn = document.getElementById('prevBtn');
+            const nextBtn = document.getElementById('nextBtn');
+
+            prevBtn.style.display = currentPage > 1 ? 'inline-block' : 'none';
+
+            // To know if 'next' should show, check if next page has movies
+            const nextPageMovies = await fetchMoviesByPage(currentPage + 1, maxMoviesPerPage, lastJsonNumber);
+            nextBtn.style.display = nextPageMovies.length > 0 ? 'inline-block' : 'none';
+
+            prevBtn.onclick = () => {
+                const newPage = currentPage - 1;
+                sessionStorage.setItem('currentPage', newPage);
+                window.location.href = `index.html?page=${newPage}`;
+            };
+
+            nextBtn.onclick = () => {
+                const newPage = currentPage + 1;
+                sessionStorage.setItem('currentPage', newPage);
+                window.location.href = `index.html?page=${newPage}`;
+            };
+
+        }
+
+        async function loadRelatedByGenre(currentMovie) {
+            const allMovies = await fetchAllMovies();
+            const relatedContainer = document.getElementById('related-container');
+
+            if (!currentMovie.genres) {
+                relatedContainer.style.display = 'none';
+                return;
+            }
+            const currentGenres = currentMovie.genres.split(',').map(g => g.trim());
+            const related = allMovies
+                .filter(m => m.id !== currentMovie.id && m.genres.split(',').some(g => currentGenres.includes(g)));
+
+            if (related.length === 0) {
+                relatedContainer.style.display = 'none';
+                return;
+            } else {
+                relatedContainer.style.display = 'block';
+            }
+
+            const grid = document.getElementById('related-grid');
+            grid.innerHTML = '';
+
+            related.slice(0, maxGenreMovies).forEach(movie => {
+                const titleForUrl = movie.title.replace(/\s+/g, '+');
+                grid.innerHTML += `
+      <div class="col-6 col-md-3 col-lg-2 movie-card">
+        <a href="detail.html?name=${titleForUrl}&id=${movie.id}" class="text-decoration-none text-dark">
+          <img src="data/posters/${movie.id}.jpg" alt="${movie.title}" class="poster" />
+          <h5 class="mt-2">${movie.title}</h5>
+          <p class="text-muted">${movie.genres}</p>
+        </a>
+      </div>
+      `;
+            });
+        }
+
+        // Fetch all movies utility for related section and movie details
+        async function fetchAllMovies() {
+            let allMovies = [];
+            for (let i = 1; i <= lastJsonNumber; i++) {
+                try {
+                    const res = await fetch(`./data/movies/movies-${i}.json`);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    allMovies = allMovies.concat(data);
+                } catch { }
+            }
+            return allMovies;
+        }
+
+        fetchMovieData(movieId).then(movie => {
+            if (movie) {
+                renderMovie(movie);
+                loadMoreMovies(movie);
+                loadRelatedByGenre(movie);
+            } else {
+                document.querySelector('.container').innerHTML = '<p>Movie not found.</p>';
+            }
+        });
+    </script>
+
+</body>
+
+</html>
